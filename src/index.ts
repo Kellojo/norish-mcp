@@ -6,6 +6,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js
 import http from "node:http";
 import { z } from "zod/v4";
 import { norishFetch } from "./api.js";
+import { publicOrigin, serveImage, withPublicImages } from "./images.js";
 
 const MCP_API_KEY = process.env.MCP_API_KEY;
 const AUTH_ENABLED = process.env.MCP_AUTH_ENABLED !== "false";
@@ -69,7 +70,8 @@ import {
 } from "./tools/grocery.js";
 import { listStores, createStore } from "./tools/stores.js";
 
-function createMcpServer() {
+/** `origin` is where clients reach this server, for the signed image URLs in tool results. */
+function createMcpServer(origin: string) {
   const server = new McpServer({
     name: "norish-mcp",
     version: "1.0.0",
@@ -112,7 +114,7 @@ server.registerTool(
         };
       }
       return {
-        content: [{ type: "text", text: JSON.stringify(recipe, null, 2) }],
+        content: [{ type: "text", text: JSON.stringify(withPublicImages(recipe, origin), null, 2) }],
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -145,7 +147,7 @@ server.registerTool(
     try {
       const result = await listRecipes({ limit, cursor, search, searchFields, tags, categories, filterMode, sortMode, minRating, maxCookingTime });
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        content: [{ type: "text", text: JSON.stringify(withPublicImages(result, origin), null, 2) }],
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -167,7 +169,7 @@ server.registerTool(
     try {
       const result = await getTodayPlannedRecipes();
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        content: [{ type: "text", text: JSON.stringify(withPublicImages(result, origin), null, 2) }],
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -189,7 +191,7 @@ server.registerTool(
     try {
       const result = await getWeekPlannedRecipes();
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        content: [{ type: "text", text: JSON.stringify(withPublicImages(result, origin), null, 2) }],
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -211,7 +213,7 @@ server.registerTool(
     try {
       const result = await getMonthPlannedRecipes();
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        content: [{ type: "text", text: JSON.stringify(withPublicImages(result, origin), null, 2) }],
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -620,11 +622,13 @@ server.registerTool(
 const ALLOWED_HOSTS = process.env.ALLOWED_HOSTS?.split(',') || ['meals.mcp.nashor.cloud'];
 
 const app = createMcpExpressApp({ allowedHosts: ALLOWED_HOSTS });
+// Signed image URLs carry their own authorization (an <img> can't send the MCP bearer token).
+app.get(/^\/images\/recipes\/.+$/, serveImage);
 app.use(authMiddleware);
 
 app.post("/mcp", async (req, res) => {
   try {
-    const server = createMcpServer();
+    const server = createMcpServer(publicOrigin(req));
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     });

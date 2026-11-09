@@ -84,6 +84,8 @@ cp .env.example .env
 | `MCP_API_KEY`    | Yes (when auth enabled)                | Secret key for authenticating requests to this MCP server. Clients must send it as a `Bearer` token in the `Authorization` header.               |
 | `ALLOWED_HOSTS`  | No                 | Comma-separated list of allowed hostnames for DNS rebinding protection (e.g., `"norish-mcp.my.domain"`). Defaults to `['norish-mcp.my.domain']`. |
 | `PORT`           | No (default: 3001) | Port the MCP server listens on                                                                                                                   |
+| `PUBLIC_URL`     | No                 | Public origin clients reach this server on (e.g. `https://meals.mcp.nashor.cloud:6002`), used for recipe image URLs. Defaults to the request's (forwarded) protocol and host. |
+| `IMAGE_SIGNING_SECRET` | No           | Secret for signing recipe image URLs. Defaults to a key derived from `NORISH_API_KEY`.                                                           |
 
 ### 3. Build and run
 
@@ -168,6 +170,16 @@ Authorization: Bearer <MCP_API_KEY>
 Requests without a valid token are rejected with a `401 Unauthorized` error before reaching the MCP handler. This prevents unauthenticated access when exposing the server publicly.
 
 To disable authentication (e.g., for local-only development), set `MCP_AUTH_ENABLED=false` in your `.env`. When disabled, no API key is required and clients can connect without an `Authorization` header.
+
+### Recipe images
+
+Norish serves recipe images only to signed-in users, so the relative `/recipes/…` paths in its API responses can't be loaded by a client. Tool results (`get_recipe`, `list_recipes` and the planned-recipe tools) therefore return images as absolute, signed URLs on this server:
+
+```
+https://<this server>/images/recipes/<recipeId>/<file>.jpg?sig=<hmac>
+```
+
+`GET /images/…` checks the signature and fetches the file from Norish with `NORISH_API_KEY`. This route sits outside the Bearer-token check, because an `<img>` tag can't send that header. The signature is its authorization: only URLs this server handed out load, and anything else gets a `404`.
 
 ## Client Configuration
 
