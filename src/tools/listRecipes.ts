@@ -11,6 +11,7 @@ export interface ListRecipesOptions {
   sortMode?: "titleAsc" | "titleDesc" | "dateAsc" | "dateDesc" | "none";
   minRating?: number;
   maxCookingTime?: number;
+  usable?: boolean;
 }
 
 interface NorishSearchResponse {
@@ -41,6 +42,7 @@ export async function listRecipes(options: ListRecipesOptions = {}) {
   if (options.sortMode) body.sortMode = options.sortMode;
   if (options.minRating !== undefined) body.minRating = options.minRating;
   if (options.maxCookingTime !== undefined) body.maxCookingTime = options.maxCookingTime;
+  if (options.usable !== undefined) body.usable = options.usable;
 
   return norishFetch<NorishSearchResponse>("/api/v1/recipes/search", {
     method: "POST",

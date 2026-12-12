@@ -1,6 +1,6 @@
 {
   "name": "norish-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "MCP server for Norish recipe management - provides access to recipes via REST API",
   "type": "module",
   "main": "dist/index.js",

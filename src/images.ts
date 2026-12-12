@@ -71,6 +71,27 @@ export function withPublicImages<T extends Json>(value: T, origin: string): T {
   return out as T;
 }
 
+/**
+ * The reverse of `withPublicImages`, for tool inputs: a client that read a
+ * recipe sees signed URLs on this server, and may send them back unchanged when
+ * it edits that recipe. Norish stores the bare `/recipes/…` path.
+ */
+export function withNorishImagePaths<T extends Json>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => withNorishImagePaths(v)) as T;
+  if (value === null || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value)) {
+    out[key] =
+      typeof v === "string" && (key === "image" || key === "thumbnail") ? norishImagePath(v) : withNorishImagePaths(v);
+  }
+  return out as T;
+}
+
+export function norishImagePath(value: string): string {
+  const match = /^https?:\/\/[^/]+(?:\/[^?#]*)?\/images(\/recipes\/[^?#]+)/.exec(value);
+  return match && IMAGE_PATH.test(match[1]) ? match[1] : value;
+}
+
 /** `GET /images/recipes/…?sig=…`: verifies the signature and streams the file from Norish. */
 export async function serveImage(req: Request, res: Response): Promise<void> {
   const path = req.path.replace(/^\/images/, "");

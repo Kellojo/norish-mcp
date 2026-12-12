@@ -1,4 +1,4 @@
-import { norishFetch } from "../api.js";
+import { norishFetch, norishJson, trpcMutation } from "../api.js";
 
 export type PlannedRecipeSlot = "Breakfast" | "Lunch" | "Dinner" | "Snack";
 
@@ -7,7 +7,9 @@ export interface PlannedRecipeItem {
   date: string;
   slot: PlannedRecipeSlot;
   sortOrder: number;
-  recipeId: string;
+  itemType?: "recipe" | "note";
+  recipeId: string | null;
+  title?: string | null;
   version: number;
   recipeName: string | null;
   recipeImage: string | null;
@@ -27,18 +29,27 @@ export async function getMonthPlannedRecipes(): Promise<PlannedRecipeItem[]> {
   return norishFetch("/api/v1/planned-recipes/month");
 }
 
+/** Inclusive YYYY-MM-DD range of at most 366 days; `includeNotes` also returns planned notes. */
+export async function getPlannedRecipes(start: string, end: string, includeNotes = false): Promise<PlannedRecipeItem[]> {
+  const query = new URLSearchParams({ start, end });
+  if (includeNotes) query.set("include", "notes");
+  return norishFetch(`/api/v1/planned-recipes?${query}`);
+}
+
 export interface AddToPlanInput {
   date: string; // YYYY-MM-DD format
   slot: PlannedRecipeSlot;
-  recipeId: string;
+  /** Plan a recipe… */
+  recipeId?: string;
+  /** …or a note. Exactly one of the two. */
+  title?: string;
 }
 
 export async function addToPlan(input: AddToPlanInput): Promise<{ id: string }> {
-  return norishFetch("/api/v1/planned-recipes", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
+  if (!input.recipeId === !input.title) {
+    throw new Error("Pass exactly one of recipeId (to plan a recipe) or title (to plan a note)");
+  }
+  return norishJson("/api/v1/planned-recipes", "POST", input);
 }
 
 export interface RemoveFromPlanInput {
@@ -47,17 +58,21 @@ export interface RemoveFromPlanInput {
 }
 
 export async function removeFromPlan(input: RemoveFromPlanInput): Promise<{ success: boolean; stale: boolean }> {
-  const url = `${process.env.NORISH_API_URL}/api/v1/planned-recipes/${input.itemId}?version=${input.version}`;
-  const res = await fetch(url, {
+  return norishFetch(`/api/v1/planned-recipes/${encodeURIComponent(input.itemId)}?version=${input.version}`, {
     method: "DELETE",
-    headers: {
-      "x-api-key": process.env.NORISH_API_KEY!,
-    },
   });
+}
 
-  if (!res.ok) {
-    throw new Error(`Norish API error: ${res.status} ${res.statusText}`);
-  }
+export interface EditPlanItemInput {
+  itemId: string;
+  version: number;
+  /** A note's text. */
+  title?: string;
+  date?: string;
+  slot?: PlannedRecipeSlot;
+}
 
-  return res.json();
+/** Moves a planned item to another day/slot and/or renames a note. */
+export async function editPlanItem(input: EditPlanItemInput): Promise<unknown> {
+  return trpcMutation("calendar.editItem", input);
 }

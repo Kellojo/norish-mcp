@@ -1,62 +1,32 @@
-import { norishFetch } from "../api.js";
+import { norishJson } from "../api.js";
+
+type UnitSystem = "metric" | "us";
 
 export interface CreateRecipeInput {
   name: string;
-  description?: string | null;
-  image?: string | null;
-  url?: string | null;
-  servings?: number;
-  prepMinutes?: number | null;
-  cookMinutes?: number | null;
-  totalMinutes?: number | null;
-  notes?: string | null;
-  systemUsed?: "metric" | "us";
-  calories?: number | null;
-  fat?: string | null;
-  carbs?: string | null;
-  protein?: string | null;
-  originCountry?: string | null;
-  originCountryName?: string | null;
-  originRegion?: string | null;
-  provenanceNote?: string | null;
-  dishColor?: string | null;
-  categories?: Array<"Breakfast" | "Lunch" | "Dinner" | "Snack">;
-  tags?: Array<{ name: string }>;
-  cuisines?: string[];
-  steps?: Array<{
-    step: string;
-    order: number;
-    systemUsed?: "metric" | "us";
-    images?: Array<{ image: string; order?: number }>;
-    stepIngredients?: Array<{ ingredientOrder: number; share?: number; order?: number }>;
-  }>;
-  recipeIngredients?: Array<{
-    ingredientId?: string | null;
-    amount?: number | null;
-    unit?: string | null;
-    order: number;
-    systemUsed?: "metric" | "us";
-    ingredientName?: string;
-  }>;
-  images?: Array<{
-    image: string;
-    order?: number;
-    generated?: boolean;
-  }>;
-  videos?: Array<{
-    video: string;
-    thumbnail?: string | null;
-    duration?: number | null;
-    order?: number;
-  }>;
-  id?: string;
-  version?: number;
+  systemUsed?: UnitSystem;
+  steps?: Array<{ systemUsed?: UnitSystem; [key: string]: unknown }>;
+  recipeIngredients?: Array<{ amount?: number | null; ingredientId?: string | null; [key: string]: unknown }>;
+  [key: string]: unknown;
 }
 
+/**
+ * Creates a recipe. Norish requires `systemUsed` on each step and `amount` and
+ * `ingredientId` on each ingredient line, so those are filled in when left out.
+ */
 export async function createRecipe(input: CreateRecipeInput): Promise<string> {
-  return norishFetch("/api/v1/recipes", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
+  const system = input.systemUsed ?? "metric";
+  return norishJson("/api/v1/recipes", "POST", {
+    ...input,
+    ...(input.steps ? { steps: input.steps.map((step) => ({ systemUsed: system, ...step })) } : {}),
+    ...(input.recipeIngredients
+      ? {
+          recipeIngredients: input.recipeIngredients.map((line) => ({
+            amount: null,
+            ingredientId: null,
+            ...line,
+          })),
+        }
+      : {}),
   });
 }

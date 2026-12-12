@@ -1,4 +1,4 @@
-import { norishFetch } from "../api.js";
+import { norishFetch, norishJson } from "../api.js";
 
 export interface ImportRecipeUrlInput {
   url: string;
@@ -12,11 +12,7 @@ export interface ImportRecipeUrlResult {
 }
 
 export async function importRecipeByUrl(input: ImportRecipeUrlInput): Promise<ImportRecipeUrlResult> {
-  return norishFetch("/api/v1/recipes/import/url", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
+  return norishJson("/api/v1/recipes/import/url", "POST", input);
 }
 
 export interface ImportRecipeByTextInput {
@@ -25,9 +21,20 @@ export interface ImportRecipeByTextInput {
 }
 
 export async function importRecipeByPaste(input: ImportRecipeByTextInput): Promise<{ recipeIds: string[] }> {
-  return norishFetch("/api/v1/recipes/import/paste", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
+  return norishJson("/api/v1/recipes/import/paste", "POST", input);
+}
+
+export interface ImportStatus {
+  recipeId: string;
+  url?: string;
+  status: "waiting" | "active" | "completed" | "failed";
+  step?: string | null;
+  error?: string | null;
+  recipe?: Record<string, unknown> | null;
+}
+
+/** `wait` (0-60 s) long-polls until the import finishes or the time runs out. */
+export async function getImportStatus(recipeId: string, wait?: number): Promise<ImportStatus> {
+  const query = wait !== undefined ? `?wait=${wait}` : "";
+  return norishFetch(`/api/v1/recipes/import/status/${encodeURIComponent(recipeId)}${query}`);
 }
