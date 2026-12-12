@@ -73,7 +73,7 @@ const imageSource = {
 export function createMcpServer(origin: string) {
   const server = new McpServer({
     name: "norish-mcp",
-    version: "1.1.0",
+    version: "1.2.0",
   });
 
   const json = (value: unknown): ToolResult => text(JSON.stringify(withPublicImages(value, origin), null, 2));

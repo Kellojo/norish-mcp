@@ -277,7 +277,7 @@ Any other HTTP client needs:
 
 | Tag                    | Published when                                                       |
 | ---------------------- | -------------------------------------------------------------------- |
-| `:latest`, `:v<version>` | a version tag is pushed (`git tag v1.1.0 && git push origin v1.1.0`) |
+| `:latest`, `:v<version>` | a version tag is pushed (`git tag v1.2.0 && git push origin v1.2.0`) |
 | `:<branch>`, e.g. `:main` | every push to that branch                                          |
 
 The workflow is `.github/workflows/docker-image.yml`. On a tag it also sets `package.json`'s
