@@ -1,6 +1,17 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod/v4";
 import { norishFetch } from "./api.js";
+import {
+  compactGroceries,
+  compactImportStatus,
+  compactPlan,
+  compactPlanItem,
+  compactRecipe,
+  compactRecipeList,
+  compactStores,
+  FULL_BY_DEFAULT,
+  prune,
+} from "./format.js";
 import { withNorishImagePaths, withPublicImages } from "./images.js";
 import { createRecipe } from "./tools/createRecipe.js";
 import { getRecipeById, getRecipeNutrition } from "./tools/getRecipe.js";
@@ -58,6 +69,16 @@ const optionalVersion = z
   .positive()
   .optional()
   .describe("The version you read, to avoid overwriting newer edits. Omit to use the current version.");
+/** Every tool that returns Norish data takes this, to opt out of the compact view. */
+const full = z
+  .boolean()
+  .optional()
+  .describe(
+    FULL_BY_DEFAULT
+      ? "Return Norish's complete JSON (the default on this server). Pass false for a compact view."
+      : "Return Norish's complete JSON with every field (internal IDs, timestamps, sort orders) instead of the compact view"
+  );
+
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Date in YYYY-MM-DD format");
 
 const imageSource = {
@@ -76,7 +97,15 @@ export function createMcpServer(origin: string) {
     version: "1.2.0",
   });
 
-  const json = (value: unknown): ToolResult => text(JSON.stringify(withPublicImages(value, origin), null, 2));
+  /**
+   * A JSON tool result. Unless `wantFull` (or RESPONSE_FORMAT=full), `compact`
+   * reduces it to the fields an assistant needs and empty values are dropped.
+   */
+  const json = (value: unknown, compact: (v: unknown) => unknown = (v) => v, wantFull?: boolean): ToolResult => {
+    const withImages = withPublicImages(value, origin);
+    if (wantFull ?? FULL_BY_DEFAULT) return text(JSON.stringify(withImages, null, 2));
+    return text(JSON.stringify(prune(compact(withImages)) ?? null));
+  };
 
   // ── System ──────────────────────────────────────────────────────────────
 
@@ -84,10 +113,10 @@ export function createMcpServer(origin: string) {
     "health_check",
     {
       description: "Check the Norish server's health: version, database, Valkey and parser status.",
-      inputSchema: {},
+      inputSchema: { full },
       annotations: { readOnlyHint: true },
     },
-    () => run("checking health", async () => json(await norishFetch("/api/v1/health/ready")))
+    ({ full }) => run("checking health", async () => json(await norishFetch("/api/v1/health/ready"), undefined, full))
   );
 
   // ── Recipes ─────────────────────────────────────────────────────────────
@@ -97,10 +126,10 @@ export function createMcpServer(origin: string) {
     {
       description:
         "Get a recipe by its ID with ingredients, steps, images, tags and its current `version` (needed for edits).",
-      inputSchema: { id: z.string() },
+      inputSchema: { id: z.string(), full },
       annotations: { readOnlyHint: true },
     },
-    ({ id }) => run("fetching recipe", async () => json(await getRecipeById(id)))
+    ({ id, full }) => run("fetching recipe", async () => json(await getRecipeById(id), compactRecipe, full))
   );
 
   server.registerTool(
@@ -122,10 +151,12 @@ export function createMcpServer(origin: string) {
           .boolean()
           .optional()
           .describe("Only recipes you can plan, favourite or file (excludes ones seen only via a household share)"),
+        full,
       },
       annotations: { readOnlyHint: true },
     },
-    (options) => run("listing recipes", async () => json(await listRecipes(options)))
+    ({ full, ...options }) =>
+      run("listing recipes", async () => json(await listRecipes(options), compactRecipeList, full))
   );
 
   server.registerTool(
@@ -133,10 +164,10 @@ export function createMcpServer(origin: string) {
     {
       description:
         "Get a recipe's nutrition per serving: its own values, or a total worked out from its ingredients.",
-      inputSchema: { id: z.string() },
+      inputSchema: { id: z.string(), full },
       annotations: { readOnlyHint: true },
     },
-    ({ id }) => run("fetching nutrition", async () => json(await getRecipeNutrition(id)))
+    ({ id, full }) => run("fetching nutrition", async () => json(await getRecipeNutrition(id), undefined, full))
   );
 
   server.registerTool(
@@ -161,19 +192,20 @@ export function createMcpServer(origin: string) {
     "update_recipe",
     {
       description:
-        "Edit a recipe. Send only the fields to change. A list you send (recipeIngredients, steps, tags, cuisines, images, videos) REPLACES the stored list, so include the items to keep (from get_recipe). Returns the updated recipe.",
+        "Edit a recipe. Send only the fields to change. A list you send (recipeIngredients, steps, tags, cuisines, images, videos) REPLACES the stored list, so include the items to keep (from get_recipe). To keep existing ingredient lines and step data intact, read the recipe with get_recipe full=true and send its structured lists back. Returns the updated recipe.",
       inputSchema: {
         id: z.string().describe("Recipe ID"),
         version: optionalVersion,
         ...recipeFields,
+        full,
       },
       annotations: { idempotentHint: true },
     },
-    ({ id, version, ...data }) =>
+    ({ id, version, full, ...data }) =>
       run("updating recipe", async () => {
         const result = await updateRecipe(id, withNorishImagePaths(data), version);
         if (result.stale) return text(STALE);
-        return json(result.recipe ?? { id, updated: true });
+        return json(result.recipe ?? { id, updated: true }, compactRecipe, full);
       })
   );
 
@@ -233,10 +265,12 @@ export function createMcpServer(origin: string) {
       inputSchema: {
         recipeId: z.string(),
         wait: z.number().int().min(0).max(60).optional().describe("Seconds to wait for the import to finish (0-60)"),
+        full,
       },
       annotations: { readOnlyHint: true },
     },
-    ({ recipeId, wait }) => run("fetching import status", async () => json(await getImportStatus(recipeId, wait)))
+    ({ recipeId, wait, full }) =>
+      run("fetching import status", async () => json(await getImportStatus(recipeId, wait), compactImportStatus, full))
   );
 
   // ── Recipe images ───────────────────────────────────────────────────────
@@ -328,29 +362,32 @@ export function createMcpServer(origin: string) {
     "get_planned_recipes",
     {
       description: "Get the meal plan for a date range (inclusive, at most 366 days), optionally with planned notes.",
-      inputSchema: { start: date, end: date, includeNotes: z.boolean().optional() },
+      inputSchema: { start: date, end: date, includeNotes: z.boolean().optional(), full },
       annotations: { readOnlyHint: true },
     },
-    ({ start, end, includeNotes }) =>
-      run("fetching planned recipes", async () => json(await getPlannedRecipes(start, end, includeNotes)))
+    ({ start, end, includeNotes, full }) =>
+      run("fetching planned recipes", async () => json(await getPlannedRecipes(start, end, includeNotes), compactPlan, full))
   );
 
   server.registerTool(
     "get_today_planned_recipes",
-    { description: "Get planned recipes for today.", inputSchema: {}, annotations: { readOnlyHint: true } },
-    () => run("fetching today's planned recipes", async () => json(await getTodayPlannedRecipes()))
+    { description: "Get planned recipes for today.", inputSchema: { full }, annotations: { readOnlyHint: true } },
+    ({ full }) =>
+      run("fetching today's planned recipes", async () => json(await getTodayPlannedRecipes(), compactPlan, full))
   );
 
   server.registerTool(
     "get_week_planned_recipes",
-    { description: "Get planned recipes for the current week.", inputSchema: {}, annotations: { readOnlyHint: true } },
-    () => run("fetching this week's planned recipes", async () => json(await getWeekPlannedRecipes()))
+    { description: "Get planned recipes for the current week.", inputSchema: { full }, annotations: { readOnlyHint: true } },
+    ({ full }) =>
+      run("fetching this week's planned recipes", async () => json(await getWeekPlannedRecipes(), compactPlan, full))
   );
 
   server.registerTool(
     "get_month_planned_recipes",
-    { description: "Get planned recipes for the current month.", inputSchema: {}, annotations: { readOnlyHint: true } },
-    () => run("fetching this month's planned recipes", async () => json(await getMonthPlannedRecipes()))
+    { description: "Get planned recipes for the current month.", inputSchema: { full }, annotations: { readOnlyHint: true } },
+    ({ full }) =>
+      run("fetching this month's planned recipes", async () => json(await getMonthPlannedRecipes(), compactPlan, full))
   );
 
   server.registerTool(
@@ -378,12 +415,13 @@ export function createMcpServer(origin: string) {
         date: date.optional(),
         slot: mealSlot.optional(),
         title: z.string().min(1).optional().describe("New note text (notes only)"),
+        full,
       },
     },
-    (input) =>
+    ({ full, ...input }) =>
       run("updating plan item", async () => {
         const result = (await editPlanItem(input)) as { stale?: boolean; item?: unknown };
-        return result?.stale ? text(STALE) : json(result?.item ?? { updated: true });
+        return result?.stale ? text(STALE) : json(result?.item ?? { updated: true }, compactPlanItem, full);
       })
   );
 
@@ -405,8 +443,12 @@ export function createMcpServer(origin: string) {
 
   server.registerTool(
     "grocery_list",
-    { description: "List all groceries in the shopping list.", inputSchema: {}, annotations: { readOnlyHint: true } },
-    () => run("listing groceries", async () => json(await listGroceries()))
+    {
+      description: "List all groceries in the shopping list.",
+      inputSchema: { full },
+      annotations: { readOnlyHint: true },
+    },
+    ({ full }) => run("listing groceries", async () => json(await listGroceries(), compactGroceries, full))
   );
 
   server.registerTool(
@@ -419,12 +461,14 @@ export function createMcpServer(origin: string) {
         amount: z.number().optional().describe("Amount needed"),
         isDone: z.boolean().optional(),
         storeId: z.string().optional(),
+        full,
       },
     },
-    (input) =>
+    ({ full, ...input }) =>
       run("creating grocery item", async () => {
         const items = await createGrocery(input);
-        return text(`Successfully added to the shopping list:\n${JSON.stringify(items, null, 2)}`);
+        const result = json(items, compactGroceries, full);
+        return text(`Successfully added to the shopping list:\n${result.content[0].text}`);
       })
   );
 
@@ -511,8 +555,8 @@ export function createMcpServer(origin: string) {
 
   server.registerTool(
     "list_stores",
-    { description: "List all stores.", inputSchema: {}, annotations: { readOnlyHint: true } },
-    () => run("listing stores", async () => json(await listStores()))
+    { description: "List all stores.", inputSchema: { full }, annotations: { readOnlyHint: true } },
+    ({ full }) => run("listing stores", async () => json(await listStores(), compactStores, full))
   );
 
   server.registerTool(

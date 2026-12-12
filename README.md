@@ -162,6 +162,15 @@ npm run build && npm start
 
 **And:** `health_check` reports Norish's version and the state of its database, Valkey and parser.
 
+### Compact output
+
+Tools answer with a compact view by default: just what an assistant needs to read and act, such
+as names, `"200 g cheddar"`-style ingredient and grocery lines, and the `id` and `version` the
+edit tools take. Timestamps, owner IDs, sort orders and empty fields are left out.
+
+Every tool that returns Norish data takes `full: true` to get Norish's complete JSON instead, and
+`RESPONSE_FORMAT=full` makes that the default for the whole server.
+
 ## 🧠 How it works
 
 ```mermaid
@@ -226,6 +235,7 @@ All settings are environment variables. See [`.env.example`](.env.example).
 | `PORT`                 | `3001`                           |                                                                                         |
 | `PUBLIC_URL`           | request's (forwarded) origin     | Public origin for image URLs, e.g. `https://norish-mcp.example.com`                     |
 | `IMAGE_SIGNING_SECRET` | derived from `NORISH_API_KEY`    | Signs image URLs. Rotating either invalidates URLs handed out before                    |
+| `RESPONSE_FORMAT`      | `compact`                        | `full` returns Norish's complete JSON from every tool; tools still take `full` per call |
 
 **Reverse proxy.** Add the public hostname to `ALLOWED_HOSTS`, and set `PUBLIC_URL` unless your
 proxy forwards `X-Forwarded-Proto` and `X-Forwarded-Host`.
